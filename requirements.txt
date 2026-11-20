@@ -3,4 +3,4 @@ faster-whisper==1.2.1
 ctranslate2==4.9.0
 av==18.1.0
 huggingface-hub==1.33.0
-numpy==2.2.6
+numpy==2.5.5
