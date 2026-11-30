@@ -9,6 +9,9 @@ from faster_whisper import WhisperModel
 
 MODEL_SIZES = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 
+DEFAULT_CACHE_DIR = Path(__file__).resolve().parent / "model_cache"
+REQUIRED_MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
+
 COMPUTE_TYPES = {
     "cpu": ("int8", "float32"),
     "cuda": ("float16", "int8_float16", "int8", "float32"),
@@ -52,18 +55,56 @@ class Transcript:
     duration: float | None = None
 
 
+def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
+    configured = cache_dir or os.getenv("WHISPER_CACHE_DIR")
+    return Path(configured).expanduser() if configured else DEFAULT_CACHE_DIR
+
+
+def is_valid_model_dir(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    if not all((path / name).is_file() for name in REQUIRED_MODEL_FILES):
+        return False
+    return any(entry.is_file() for entry in path.glob("vocabulary.*"))
+
+
+def available_local_models(cache_dir: str | Path | None = None) -> tuple[str, ...]:
+    root = resolve_cache_dir(cache_dir)
+    return tuple(size for size in MODEL_SIZES if is_valid_model_dir(root / size))
+
+
+def resolve_local_model_path(
+    model_size: str,
+    cache_dir: str | Path | None = None,
+) -> Path:
+    direct_path = Path(model_size).expanduser()
+    if is_valid_model_dir(direct_path):
+        return direct_path
+
+    root = resolve_cache_dir(cache_dir)
+    candidate = root / model_size
+    if is_valid_model_dir(candidate):
+        return candidate
+
+    raise FileNotFoundError(
+        f"Model '{model_size}' is not installed in local cache '{candidate}'. "
+        f"Run `python3 download_models.py {model_size}` (or `python3 download_models.py --all`) "
+        "to download model weights locally."
+    )
+
+
 def load_model(
     model_size: str,
     device: str = "cpu",
     compute_type: str = "int8",
-    cache_dir: str | None = None,
+    cache_dir: str | Path | None = None,
 ) -> WhisperModel:
-    download_root = cache_dir or os.getenv("WHISPER_CACHE_DIR") or None
+    model_path = resolve_local_model_path(model_size, cache_dir=cache_dir)
     return WhisperModel(
-        model_size,
+        str(model_path),
         device=device,
         compute_type=compute_type,
-        download_root=download_root,
+        local_files_only=True,
     )
 
 

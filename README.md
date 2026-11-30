@@ -22,17 +22,20 @@ The app accepts uploaded audio files or a browser microphone recording, shows th
 
 ```text
 whisper-streamlit/
-├── app.py             # Streamlit UI: widgets, cached model, results, downloads
-├── transcribe.py      # Model loading, transcription, dataclasses, output formatters
-├── requirements.txt   # Pinned top-level dependencies
-├── .gitignore         # Ignores the venv, caches, secrets, and loose audio files
-├── data/              # Small speech samples for manual and automated testing
-└── .venv/             # Local virtual environment (created by the setup commands)
+├── app.py              # Streamlit UI: widgets, cached model, results, downloads
+├── transcribe.py       # Local-first model loading, transcription, dataclasses, output formatters
+├── download_models.py  # Standalone stdlib + curl downloader for populating model_cache/
+├── model_cache/        # Local, symlink-free CTranslate2 model directories (gitignored)
+├── requirements.txt    # Pinned top-level dependencies
+├── .gitignore          # Ignores the venv, model_cache, caches, secrets, and loose audio files
+├── data/               # Small speech samples for manual and automated testing
+└── .venv/              # Local virtual environment (created by the setup commands)
 ```
 
 `app.py` calls the small API in `transcribe.py`:
 
-- `load_model(model_size, device, compute_type, cache_dir)` returns a `faster_whisper.WhisperModel`.
+- `load_model(model_size, device, compute_type, cache_dir)` loads a local CTranslate2 directory from `model_cache/<model_size>/` (or `WHISPER_CACHE_DIR`) with `local_files_only=True` and returns a `faster_whisper.WhisperModel`.
+- `available_local_models(cache_dir)` returns which `MODEL_SIZES` are currently installed in `model_cache/`.
 - `transcribe_audio(model, audio_bytes, ...)` writes the bytes to a temporary file with the correct suffix, runs `model.transcribe(...)`, consumes the segment generator, removes the temp file, and returns an immutable `Transcript`.
 - `format_txt(transcript)` and `format_srt(transcript)` produce the downloadable files.
 
@@ -69,6 +72,35 @@ For a fully reproducible environment, optionally record the resolved versions:
 ```bash
 python -m pip freeze > requirements.lock.txt
 ```
+
+### Download models locally (`model_cache/`)
+
+The app runs **strictly local-first** and loads models from `./model_cache/<size>/` with zero network calls at runtime. Populate `model_cache/` once using the standalone downloader (which uses Python's standard library + system `curl`, so OS-trusted enterprise/proxy certificates such as Zscaler work automatically):
+
+```bash
+# Download all 6 Whisper model variants (~7.0 GB total)
+python3 download_models.py --all
+
+# Or download only specific variants
+python3 download_models.py tiny small
+
+# Check local installation status and disk usage
+python3 download_models.py --list
+```
+
+Approximate disk space per model in `model_cache/`:
+
+| Model | Repo | Approximate size |
+| --- | --- | --- |
+| `tiny` | `Systran/faster-whisper-tiny` | ~78 MB |
+| `base` | `Systran/faster-whisper-base` | ~148 MB |
+| `small` | `Systran/faster-whisper-small` | ~487 MB |
+| `medium` | `Systran/faster-whisper-medium` | ~1.53 GB |
+| `turbo` | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | ~1.62 GB |
+| `large-v3` | `Systran/faster-whisper-large-v3` | ~3.09 GB |
+| **Total (all 6)** | | **~7.0 GB** |
+
+Because each model folder contains flat, symlink-free files (`config.json`, `model.bin`, `tokenizer.json`, `vocabulary.*`, and `preprocessor_config.json` where applicable), `model_cache/` can be copied directly across machines for offline use.
 
 ### Why `av` is pinned to 18.1.0
 
@@ -119,7 +151,7 @@ A healthy server returns `200`.
    - **Filter silence (VAD)**: on by default; removes non-speech sections.
    - **Word-level timestamps**: passed to the backend for alignment; the current UI renders segment-level timestamps only.
    - **Beam size**: 1 is fastest, 5 is balanced, higher values can improve difficult audio at the cost of speed.
-4. Click **Transcribe**. The model downloads on first use, then is cached in memory for subsequent runs.
+4. Click **Transcribe**. The selected model loads directly from `model_cache/` and is cached in memory for subsequent runs.
 5. Read the transcript, metrics, and **Timestamped segments** expander; download `.txt` or `.srt`.
 
 To use a different model later, change the sidebar selection and transcribe again; Streamlit will load and cache the new model.
@@ -152,8 +184,8 @@ Defaults can be preset with environment variables before starting Streamlit:
 | `WHISPER_MODEL` | `small` | Initial model selection in the sidebar. |
 | `WHISPER_DEVICE` | `cpu` | Initial device (`cpu` or `cuda`). |
 | `WHISPER_COMPUTE_TYPE` | `int8` on CPU, `float16` on CUDA | Initial compute type. |
-| `WHISPER_CACHE_DIR` | unset | Directory for downloaded CTranslate2 weights; otherwise the Hugging Face cache is used. |
-| `HF_TOKEN` | unset | Hugging Face token for higher download rate limits and gated/private repos. |
+| `WHISPER_CACHE_DIR` | `./model_cache` | Directory containing local `<model_size>/` CTranslate2 model folders. |
+| `HF_TOKEN` | unset | Optional Hugging Face token used by `download_models.py` for higher rate limits. |
 
 Example:
 
@@ -233,6 +265,8 @@ And so my fellow Americans, ask not what your country can do for you, ask what y
 
 | Symptom | Likely fix |
 | --- | --- |
+| `Model '<size>' is not installed in local cache` | Run `python3 download_models.py <size>` (or `--all`) to populate `model_cache/`. |
+| SSL / corporate proxy errors (e.g. Zscaler) when downloading models | Use `python3 download_models.py --all`; it delegates HTTP transfers to system `curl`, which uses the OS certificate store instead of Python's `certifi` bundle. |
 | `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | `av` 19.x is installed; reinstall `av==18.1.0`. |
 | Hugging Face rate-limit or unauthenticated warnings | Set `HF_TOKEN` in the environment before launching Streamlit. |
 | Very slow transcription or high RAM use on CPU | Use `tiny`/`base`, keep `int8`, lower beam size, and process shorter clips. |

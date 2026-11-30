@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .env
 .streamlit/secrets.toml
+model_cache/
 *.wav
 *.mp3
 *.m4a

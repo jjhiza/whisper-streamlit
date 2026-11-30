@@ -10,10 +10,12 @@ from transcribe import (
     COMPUTE_TYPES,
     LANGUAGES,
     MODEL_SIZES,
+    available_local_models,
     format_srt,
     format_timestamp,
     format_txt,
     load_model,
+    resolve_cache_dir,
     transcribe_audio,
 )
 
@@ -52,7 +54,9 @@ def cached_model(model_size: str, device: str, compute_type: str):
 
 
 st.title("Whisper Speech to Text")
-st.caption("Local transcription powered by faster-whisper.")
+st.caption("Local-first transcription powered by faster-whisper.")
+
+local_models = set(available_local_models())
 
 with st.sidebar:
     st.header("Transcription settings")
@@ -60,8 +64,15 @@ with st.sidebar:
         "Model",
         MODEL_SIZES,
         index=default_index(MODEL_SIZES, os.getenv("WHISPER_MODEL") or "small"),
+        format_func=lambda size: size if size in local_models else f"{size} (not downloaded)",
         help="Larger models are more accurate but slower and use more memory.",
     )
+    model_installed = model_size in local_models
+    if not model_installed:
+        st.warning(
+            f"Model `{model_size}` was not found in `{resolve_cache_dir()}`. "
+            f"Run `python3 download_models.py {model_size}` (or `--all`) to install it locally."
+        )
     device = st.selectbox(
         "Device",
         ("cpu", "cuda"),
@@ -108,7 +119,7 @@ data = audio_bytes(upload)
 if data is not None:
     st.audio(data, format=MIME_TYPES.get(suffix, "audio/wav"))
 
-run = st.button("Transcribe", type="primary", disabled=data is None)
+run = st.button("Transcribe", type="primary", disabled=data is None or not model_installed)
 
 if run and data is not None:
     try:
