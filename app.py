@@ -93,6 +93,9 @@ with st.sidebar:
         index=0,
     )
     task = st.radio("Task", ("transcribe", "translate"), horizontal=True)
+    can_run_task = model_size != "turbo" or task != "translate"
+    if not can_run_task:
+        st.warning("Turbo supports transcription. Select another model to translate into English.")
     vad_filter = st.checkbox("Filter silence (VAD)", value=True)
     word_timestamps = st.checkbox("Word-level timestamps", value=False)
     beam_size = st.slider("Beam size", min_value=1, max_value=10, value=5)
@@ -119,9 +122,32 @@ data = audio_bytes(upload)
 if data is not None:
     st.audio(data, format=MIME_TYPES.get(suffix, "audio/wav"))
 
-run = st.button("Transcribe", type="primary", disabled=data is None or not model_installed)
+request = (
+    source,
+    upload.file_id if upload is not None else None,
+    model_size,
+    device,
+    compute_type,
+    language_label,
+    task,
+    vad_filter,
+    word_timestamps,
+    beam_size,
+)
+completed = st.session_state.get("completed_transcription")
+if completed is not None and completed[0] != request:
+    del st.session_state["completed_transcription"]
+    completed = None
+
+run = st.button(
+    "Transcribe",
+    type="primary",
+    disabled=data is None or not model_installed or not can_run_task,
+)
 
 if run and data is not None:
+    st.session_state.pop("completed_transcription", None)
+    completed = None
     try:
         started = time.perf_counter()
         model = cached_model(model_size, device, compute_type)
@@ -136,41 +162,45 @@ if run and data is not None:
             beam_size=beam_size,
         )
         elapsed = time.perf_counter() - started
-
-        st.subheader("Transcript")
-        st.text_area("Text", value=result.text, height=220)
-
-        language_col, duration_col, segments_col, time_col = st.columns(4)
-        language_col.metric("Language", result.language or "unknown")
-        duration_col.metric("Audio duration", f"{result.duration:.1f}s" if result.duration else "—")
-        segments_col.metric("Segments", len(result.segments))
-        time_col.metric("Processing time", f"{elapsed:.1f}s")
-
-        text_data = format_txt(result)
-        srt_data = format_srt(result)
-        txt_col, srt_col = st.columns(2)
-        txt_col.download_button(
-            "Download .txt",
-            data=text_data,
-            file_name=f"{stem}.txt",
-            mime="text/plain",
-            key="download-txt",
-        )
-        srt_col.download_button(
-            "Download .srt",
-            data=srt_data,
-            file_name=f"{stem}.srt",
-            mime="application/x-subrip",
-            key="download-srt",
-        )
-
-        with st.expander("Timestamped segments"):
-            for index, segment in enumerate(result.segments, start=1):
-                st.markdown(
-                    f"**{index}. {format_timestamp(segment.start)} - "
-                    f"{format_timestamp(segment.end)}** {segment.text}"
-                )
+        completed = (request, result, elapsed)
+        st.session_state["completed_transcription"] = completed
     except Exception as exc:
         st.error(f"Transcription failed: {exc}")
+
+if completed is not None:
+    _, result, elapsed = completed
+    st.subheader("Transcript")
+    st.text_area("Text", value=result.text, height=220)
+
+    language_col, duration_col, segments_col, time_col = st.columns(4)
+    language_col.metric("Language", result.language or "unknown")
+    duration_col.metric("Audio duration", f"{result.duration:.1f}s" if result.duration else "—")
+    segments_col.metric("Segments", len(result.segments))
+    time_col.metric("Processing time", f"{elapsed:.1f}s")
+
+    text_data = format_txt(result)
+    srt_data = format_srt(result)
+    txt_col, srt_col = st.columns(2)
+    txt_col.download_button(
+        "Download .txt",
+        data=text_data,
+        file_name=f"{stem}.txt",
+        mime="text/plain",
+        key="download-txt",
+    )
+    srt_col.download_button(
+        "Download .srt",
+        data=srt_data,
+        file_name=f"{stem}.srt",
+        mime="application/x-subrip",
+        key="download-srt",
+    )
+
+    with st.expander("Timestamped segments"):
+        for index, segment in enumerate(result.segments, start=1):
+            st.markdown(
+                f"**{index}. {format_timestamp(segment.start)} - "
+                f"{format_timestamp(segment.end)}** {segment.text}"
+            )
 elif data is None:
     st.info("Upload an audio file or record a voice message to get started.")

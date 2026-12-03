@@ -41,7 +41,7 @@ whisper-streamlit/
 
 ## Requirements
 
-- Python 3.11 or newer (Streamlit 1.67 requires at least 3.11). This project was created and verified with Python 3.13.18.
+- Python 3.12 or newer. This project was created and verified with Python 3.13.18.
 - `python3 -m venv` support and pip.
 - Enough free disk space for the packages and the Whisper weights. Approximate CTranslate2 model sizes after download: `tiny` ~75 MB, `base` ~150 MB, `small` ~500 MB, `medium` ~1.5 GB, `large-v3`/`turbo` ~1.5-3 GB depending on quantization.
 - A CPU is sufficient. An NVIDIA GPU with CUDA 12 and cuDNN 9 is optional (see [GPU setup](#gpu-setup-optional)).
@@ -147,7 +147,7 @@ A healthy server returns `200`.
    - **Device**: `cpu` (default) or `cuda` if you configured GPU support.
    - **Compute type**: `int8` is the CPU default; `float16` is the CUDA default.
    - **Language**: `Auto-detect` by default; force a language for better accuracy on known audio.
-   - **Task**: `transcribe` keeps the original language; `translate` outputs English.
+   - **Task**: `transcribe` keeps the original language; `translate` outputs English. Select a model other than `turbo` for translation.
    - **Filter silence (VAD)**: on by default; removes non-speech sections.
    - **Word-level timestamps**: passed to the backend for alignment; the current UI renders segment-level timestamps only.
    - **Beam size**: 1 is fastest, 5 is balanced, higher values can improve difficult audio at the cost of speed.
@@ -292,6 +292,6 @@ And so my fellow Americans, ask not what your country can do for you, ask what y
 | `ctranslate2` | 4.9.0 | Optimized inference runtime; pulls in CUDA-capable wheels when needed. |
 | `av` | 18.1.0 | Audio decoding; pinned for compatibility with `faster-whisper` 1.2.1. |
 | `huggingface-hub` | 1.33.0 | Model weight downloads and cache handling. |
-| `numpy` | 2.2.6 | Numeric compatibility pin (also bounded by Streamlit to `<3`). |
+| `numpy` | 2.5.5 | Numeric compatibility pin (also bounded by Streamlit to `<3`). |
 
 Transitive dependencies such as `onnxruntime` (used by the VAD filter), `tokenizers`, `pandas`, `pyarrow`, and `altair` are installed automatically by pip.

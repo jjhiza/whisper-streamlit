@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from faster_whisper import WhisperModel
 
-MODEL_SIZES = ("tiny", "base", "small", "medium", "large-v3", "turbo")
+from download_models import MODEL_REPOS, is_valid_model_dir, resolve_cache_dir
 
-DEFAULT_CACHE_DIR = Path(__file__).resolve().parent / "model_cache"
-REQUIRED_MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
+MODEL_SIZES = tuple(MODEL_REPOS)
 
 COMPUTE_TYPES = {
     "cpu": ("int8", "float32"),
@@ -55,19 +53,6 @@ class Transcript:
     duration: float | None = None
 
 
-def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
-    configured = cache_dir or os.getenv("WHISPER_CACHE_DIR")
-    return Path(configured).expanduser() if configured else DEFAULT_CACHE_DIR
-
-
-def is_valid_model_dir(path: Path) -> bool:
-    if not path.is_dir():
-        return False
-    if not all((path / name).is_file() for name in REQUIRED_MODEL_FILES):
-        return False
-    return any(entry.is_file() for entry in path.glob("vocabulary.*"))
-
-
 def available_local_models(cache_dir: str | Path | None = None) -> tuple[str, ...]:
     root = resolve_cache_dir(cache_dir)
     return tuple(size for size in MODEL_SIZES if is_valid_model_dir(root / size))
@@ -77,9 +62,10 @@ def resolve_local_model_path(
     model_size: str,
     cache_dir: str | Path | None = None,
 ) -> Path:
-    direct_path = Path(model_size).expanduser()
-    if is_valid_model_dir(direct_path):
-        return direct_path
+    if model_size not in MODEL_REPOS:
+        direct_path = Path(model_size).expanduser()
+        if is_valid_model_dir(direct_path):
+            return direct_path
 
     root = resolve_cache_dir(cache_dir)
     candidate = root / model_size
@@ -119,11 +105,12 @@ def transcribe_audio(
     word_timestamps: bool = False,
     beam_size: int = 5,
 ) -> Transcript:
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
-        handle.write(audio)
-        audio_path = Path(handle.name)
+    handle = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+    audio_path = Path(handle.name)
 
     try:
+        with handle:
+            handle.write(audio)
         segment_iterator, info = model.transcribe(
             str(audio_path),
             language=language,
